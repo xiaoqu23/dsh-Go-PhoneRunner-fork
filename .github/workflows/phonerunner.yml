@@ -9,8 +9,6 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: v2.1.0
 
       - name: Xcode info
         run: |
