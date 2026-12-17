@@ -1,0 +1,28 @@
+name: Build PhoneRunner (unsigned)
+on: [workflow_dispatch]
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+      - run: rustup target add aarch64-apple-ios
+      - run: bash tooling/ios/build-phone-self-runner.sh
+      - run: cd app && flutter pub get
+      - run: |
+          cd app
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme PhoneRunner \
+            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            -derivedDataPath build/PhoneRunnerDD build
+      - run: |
+          APP=$(find app/build/PhoneRunnerDD/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
+          mkdir -p out/Payload && cp -R "$APP" out/Payload/
+          cd out && zip -qr ../PhoneRunner-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneRunner-unsigned-ipa
+          path: PhoneRunner-unsigned.ipa
