@@ -1,28 +1,70 @@
 name: Build PhoneRunner (unsigned)
-on: [workflow_dispatch]
+
+on:
+  workflow_dispatch:
+
 jobs:
   build:
     runs-on: macos-latest
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: v2.1.0
+
+      - name: Xcode info
+        run: |
+          xcode-select -p
+          xcodebuild -version
+          xcodebuild -showsdks | tail -20
+
       - uses: subosito/flutter-action@v2
         with:
           flutter-version: 3.47.7
           channel: stable
-      - run: rustup target add aarch64-apple-ios
-      - run: bash tooling/ios/build-phone-self-runner.sh
-      - run: cd app && flutter pub get
-      - run: |
+
+      - name: Rust target
+        run: rustup target add aarch64-apple-ios
+
+      - name: Build phone-self-runner native lib
+        run: bash tooling/ios/build-phone-self-runner.sh
+
+      - name: Flutter pub get
+        run: cd app && flutter pub get
+
+      - name: Build PhoneRunner.app
+        run: |
           cd app
-          xcodebuild -workspace ios/Runner.xcworkspace -scheme PhoneRunner \
-            -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' \
+          xcodebuild -workspace ios/Runner.xcworkspace \
+            -scheme PhoneRunner \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
-            -derivedDataPath build/PhoneRunnerDD build
-      - run: |
+            -derivedDataPath build/PhoneRunnerDD \
+            build 2>&1 | tee ../phonerunner-build.log
+
+      - name: Package unsigned IPA
+        run: |
           APP=$(find app/build/PhoneRunnerDD/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -1)
-          mkdir -p out/Payload && cp -R "$APP" out/Payload/
+          echo "APP=$APP"
+          test -n "$APP"
+          rm -rf out && mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
           cd out && zip -qr ../PhoneRunner-unsigned.ipa Payload
-      - uses: actions/upload-artifact@v4
+          ls -la ../PhoneRunner-unsigned.ipa
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
         with:
           name: PhoneRunner-unsigned-ipa
           path: PhoneRunner-unsigned.ipa
+          if-no-files-found: error
+
+      - name: Upload build log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phonerunner-build-log
+          path: phonerunner-build.log
+          if-no-files-found: ignore
